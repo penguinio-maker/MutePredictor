@@ -1,0 +1,2787 @@
+﻿<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mute Predictor</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=VT323&display=swap");
+
+      :root {
+        --bg-1: #000000;
+        --bg-2: #000000;
+        --card: #040505;
+        --card-soft: #050707;
+        --line: #1f3b39;
+        --text: #ddfef9;
+        --muted: #86b9b2;
+        --cyan: #79f5dd;
+        --green: #34d399;
+        --yellow: #fbbf24;
+        --orange: #fb923c;
+        --red: #fb7185;
+        --text-gradient: linear-gradient(92deg, #9ffcf0 0%, #65f2da 42%, #48dac9 72%, #6dd7c9 100%);
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        font-family: "Share Tech Mono", "VT323", "Courier New", monospace;
+        background: #000;
+        padding: 22px 22px calc(28px + env(safe-area-inset-bottom));
+        overflow-x: hidden;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+
+      textarea,
+      input {
+        -webkit-user-select: text;
+        user-select: text;
+      }
+
+      .bg-grid,
+      .bg-scan {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        z-index: 0;
+      }
+
+      .bg-grid {
+        background-image:
+          radial-gradient(115% 78% at 50% 6%, rgba(227, 244, 240, 0.08), rgba(227, 244, 240, 0) 64%),
+          linear-gradient(rgba(238, 248, 246, 0.096) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(233, 248, 245, 0.074) 1px, transparent 1px);
+        background-size: 100% 100%, 62px 62px, 62px 62px;
+        background-position: center, 0 0, 0 0;
+        filter: drop-shadow(0 0 7px rgba(214, 246, 239, 0.05));
+      }
+
+      .bg-scan {
+        background: linear-gradient(
+          180deg,
+          rgba(0, 0, 0, 0.18) 0%,
+          rgba(0, 0, 0, 0.66) 56%,
+          rgba(0, 0, 0, 0.92) 100%
+        );
+      }
+
+      .app {
+        width: 100%;
+        max-width: 920px;
+        margin: 0 auto;
+        position: relative;
+        z-index: 1;
+        min-height: calc(100vh - 88px);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        transform: translateY(-20px);
+      }
+
+      .app.result-only {
+        min-height: calc(100vh - 88px);
+        transform: translateY(0);
+      }
+
+      body.result-only .bg-scan {
+        opacity: 0.58 !important;
+      }
+
+      body.result-only .bg-grid {
+        opacity: 0.82 !important;
+      }
+
+      .hero {
+        text-align: center;
+        margin-bottom: 18px;
+        transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), transform 260ms cubic-bezier(0.22, 1, 0.36, 1), filter 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(34px, 6vw, 62px);
+        line-height: 1.08;
+        padding-bottom: 0.08em;
+        font-weight: 900;
+        background: var(--text-gradient);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+
+      .subtitle {
+        margin: 12px auto 0;
+        max-width: 650px;
+        color: #a7d4ce;
+        font-size: clamp(15px, 2.3vw, 20px);
+      }
+
+      .app.result-only .subtitle {
+        display: none;
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        background: linear-gradient(180deg, rgba(4, 6, 6, 0.94), rgba(2, 3, 3, 0.98));
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(120, 248, 222, 0.03) inset;
+      }
+
+      .panel {
+        padding: 16px;
+        position: relative;
+        overflow: hidden;
+        transition: border-color 260ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .app.result-only .hero {
+        display: none;
+      }
+
+      .app.result-only #panelShell {
+        padding: 0;
+        border-color: transparent;
+        background: transparent;
+        box-shadow: none;
+        width: 100%;
+        opacity: 1;
+        transform: none;
+        filter: none;
+        overflow: visible;
+      }
+
+      .app.result-only #panelShell.panel.reveal {
+        animation: none;
+      }
+
+      .app.result-only #composerStage {
+        display: none;
+      }
+
+      .app.result-only .state-stack {
+        display: grid;
+        place-items: center;
+      }
+
+      .app.result-only .creator-credit {
+        margin-top: 16px;
+      }
+
+      #panelShell {
+        width: min(100%, 760px);
+        margin-left: auto;
+        margin-right: auto;
+        transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .state-stack {
+        position: relative;
+      }
+
+      .creator-credit {
+        margin: 18px auto 0;
+        text-align: center;
+        font-size: 10px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: rgba(140, 194, 186, 0.72);
+        text-shadow: 0 0 10px rgba(109, 215, 201, 0.08);
+        display: inline-block;
+        align-self: center;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+          color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          text-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .creator-credit .creator-handle {
+        color: rgba(159, 252, 240, 0.88);
+        transition: color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .creator-credit:hover,
+      .creator-credit:focus-visible {
+        color: rgba(170, 224, 215, 0.92);
+        text-shadow:
+          0 0 12px rgba(109, 215, 201, 0.24),
+          0 0 22px rgba(109, 215, 201, 0.1);
+        transform: scale(1.03);
+        outline: none;
+      }
+
+      .creator-credit:hover .creator-handle,
+      .creator-credit:focus-visible .creator-handle {
+        color: rgba(176, 255, 244, 0.98);
+      }
+
+      .dont-click-trigger {
+        position: fixed;
+        left: 18px;
+        bottom: 14px;
+        z-index: 55;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        font-family: inherit;
+        font-size: 10px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: rgba(144, 195, 188, 0.66);
+        text-shadow: 0 0 8px rgba(110, 206, 194, 0.08);
+        cursor: pointer;
+        transition:
+          color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          text-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dont-click-trigger::after {
+        content: none;
+      }
+
+      .dont-click-trigger:hover,
+      .dont-click-trigger:focus-visible {
+        color: rgba(248, 161, 171, 0.98);
+        text-shadow:
+          0 0 10px rgba(248, 113, 113, 0.28),
+          0 0 18px rgba(248, 113, 113, 0.14);
+        transform: scale(1.03);
+        outline: none;
+      }
+
+      .dont-click-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 80;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.7);
+        opacity: 0;
+        transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dont-click-overlay.is-visible {
+        opacity: 1;
+      }
+
+      .dont-click-modal {
+        width: min(460px, calc(100vw - 28px));
+        min-height: 180px;
+        border: 1px solid rgba(248, 113, 113, 0.82);
+        border-radius: 12px;
+        background: linear-gradient(
+          180deg,
+          rgba(7, 10, 16, 0.97),
+          rgba(4, 8, 14, 0.98)
+        );
+        box-shadow:
+          0 20px 44px rgba(0, 0, 0, 0.58),
+          0 0 0 1px rgba(248, 113, 113, 0.08) inset,
+          0 0 28px -14px rgba(248, 113, 113, 0.46);
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        transform: translateY(8px) scale(0.985);
+        transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dont-click-overlay.is-visible .dont-click-modal {
+        transform: translateY(0) scale(1);
+      }
+
+      .dont-click-modal-btn {
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        padding: 0;
+        font-family: inherit;
+        font-size: clamp(20px, 3.8vw, 30px);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: rgba(254, 177, 185, 0.95);
+        text-align: center;
+        white-space: pre-line;
+        line-height: 1.28;
+        text-shadow: 0 0 12px rgba(248, 113, 113, 0.2);
+        transition:
+          color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          text-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .dont-click-modal-btn::after {
+        content: none;
+      }
+
+      .dont-click-modal-btn:hover,
+      .dont-click-modal-btn:focus-visible {
+        color: rgba(255, 194, 201, 1);
+        border-color: transparent !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        text-shadow:
+          0 0 14px rgba(248, 113, 113, 0.28),
+          0 0 26px rgba(248, 113, 113, 0.12);
+        transform: scale(1.015);
+        outline: none;
+      }
+
+      .dont-click-modal-btn.is-surprise {
+        color: rgba(160, 248, 235, 0.98);
+        text-shadow:
+          0 0 14px rgba(120, 246, 223, 0.2),
+          0 0 24px rgba(120, 246, 223, 0.1);
+      }
+
+      .easter-egg {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        z-index: 60;
+        display: none;
+        max-width: min(300px, calc(100vw - 28px));
+        padding: 9px 11px;
+        border: 1px solid rgba(248, 113, 113, 0.8);
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.94);
+        color: #ffd2d8;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.96);
+        box-shadow: 0 0 18px -10px rgba(248, 113, 113, 0.55);
+        transition:
+          opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .easter-egg.is-visible {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+
+      .composer-stage {
+        transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 170px;
+        resize: vertical;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: rgba(0, 0, 0, 0.88);
+        color: var(--text);
+        padding: 14px;
+        font-size: 15px;
+        line-height: 1.45;
+      }
+
+      textarea::placeholder {
+        color: #88b7b0;
+        opacity: 0.95;
+      }
+
+      textarea:focus {
+        outline: 2px solid rgba(121, 245, 221, 0.36);
+        border-color: rgba(121, 245, 221, 0.75);
+        box-shadow: 0 0 0 2px rgba(121, 245, 221, 0.05);
+      }
+
+      .actions {
+        margin-top: 12px;
+        display: flex;
+        gap: 10px;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+
+      button {
+        --btn-rgb: 121, 245, 221;
+        border: 0;
+        border-radius: 12px;
+        padding: 10px 14px;
+        font-weight: 700;
+        cursor: pointer;
+        position: relative;
+        isolation: isolate;
+        transition:
+          transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          background-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+          color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      button::after {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        box-shadow:
+          0 0 0 1px rgba(var(--btn-rgb), 0.52),
+          0 0 14px -4px rgba(var(--btn-rgb), 0.46);
+        transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      button:hover:not(:disabled),
+      button:focus-visible:not(:disabled) {
+        transform: translateY(-1px);
+        border-color: rgba(var(--btn-rgb), 0.78);
+        box-shadow: 0 0 16px -8px rgba(var(--btn-rgb), 0.42);
+      }
+
+      button:hover:not(:disabled)::after,
+      button:focus-visible:not(:disabled)::after {
+        opacity: 1;
+      }
+
+      button:active:not(:disabled) {
+        transform: translateY(0);
+      }
+
+      .ghost {
+        --btn-rgb: 121, 245, 221;
+        background: rgba(0, 0, 0, 0.88);
+        border: 1px solid #29534d;
+        color: #c6fff3;
+      }
+
+      .primary {
+        --btn-rgb: 121, 245, 221;
+        background: rgba(0, 0, 0, 0.9);
+        border: 1px solid #2f6b63;
+        color: #d1fff7;
+        box-shadow: 0 0 12px rgba(105, 231, 205, 0.08);
+      }
+
+      .ghost,
+      .primary,
+      .label,
+      .analysis-label {
+        background-image: var(--text-gradient);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+        transform: none;
+      }
+
+      button:disabled::after {
+        opacity: 0 !important;
+      }
+
+      .message {
+        margin-top: 10px;
+        padding: 11px 12px;
+        border-radius: 12px;
+        font-size: 14px;
+      }
+
+      .error {
+        background: rgba(56, 15, 18, 0.32);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #ffe0e4;
+      }
+
+      .result-export-frame {
+        --accent-rgb: 121, 245, 221;
+        margin-top: 14px;
+        display: none;
+        width: min(100%, 460px);
+        max-width: 460px;
+        margin-left: auto;
+        margin-right: auto;
+        padding: 12px;
+        position: relative;
+        border: 1px solid rgba(var(--accent-rgb), 0.26);
+        border-radius: 12px;
+        background: rgba(0, 0, 0, 0.34);
+        box-shadow:
+          inset 0 0 0 1px rgba(var(--accent-rgb), 0.09),
+          0 0 24px -14px rgba(var(--accent-rgb), 0.22);
+        overflow: visible;
+      }
+
+      .result-export-frame::before {
+        content: "";
+        position: absolute;
+        left: 18px;
+        right: 18px;
+        top: 0;
+        height: 1px;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          rgba(var(--accent-rgb), 0.52),
+          transparent
+        );
+        opacity: 0.85;
+        pointer-events: none;
+      }
+
+      .app.result-only .result-export-frame {
+        margin-top: 0;
+      }
+
+      .result-export-frame.export-capturing,
+      .result-export-frame.export-capturing * {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+        filter: none !important;
+      }
+
+      .result-export-frame.export-capturing {
+        overflow: visible !important;
+      }
+
+      .result {
+        margin: 0;
+        padding: 8px;
+        display: none;
+        width: 100%;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+      }
+
+      .result-shell {
+        display: grid;
+        gap: 10px;
+        justify-items: center;
+        text-align: center;
+      }
+
+      .card-kicker {
+        margin: 0;
+        font-size: 9px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: rgba(var(--accent-rgb), 0.62);
+      }
+
+      .arch {
+        margin: 0;
+        font-size: clamp(22px, 4vw, 30px);
+        font-weight: 900;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        color: rgba(var(--accent-rgb), 0.94);
+        text-shadow: 0 0 12px rgba(var(--accent-rgb), 0.15);
+      }
+
+      .main-score {
+        margin: 0;
+        font-size: clamp(52px, 12.2vw, 74px);
+        line-height: 0.95;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+        color: rgba(var(--accent-rgb), 0.98);
+        text-shadow:
+          0 0 18px rgba(var(--accent-rgb), 0.24),
+          0 0 40px rgba(var(--accent-rgb), 0.1);
+      }
+
+      .mini-metrics {
+        margin: 5px 0 0;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: rgba(168, 218, 210, 0.8);
+        display: flex;
+        justify-content: center;
+        align-items: baseline;
+        gap: 16px;
+      }
+
+      .metric-item {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 5px;
+      }
+
+      .metric-label {
+        color: rgba(156, 201, 194, 0.68);
+      }
+
+      .metric-value {
+        color: rgba(var(--accent-rgb), 0.9);
+      }
+
+      .roast {
+        margin: 0;
+        font-size: clamp(15px, 2.6vw, 18px);
+        line-height: 1.32;
+        font-weight: 600;
+        color: #bce9e1;
+      }
+
+      .result-actions {
+        --accent-rgb: 121, 245, 221;
+        margin-top: 14px;
+        display: none;
+        width: min(100%, 460px);
+        margin-left: auto;
+        margin-right: auto;
+        gap: 8px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        opacity: 0;
+        transform: translateY(8px);
+        filter: blur(4px);
+        transition:
+          opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+          filter 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .result-actions.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+        filter: blur(0);
+      }
+
+      .result-actions button {
+        width: 100%;
+        padding: 12px 14px;
+        min-height: 46px;
+        font-size: 12px;
+        border-radius: 8px;
+        text-align: center;
+      }
+
+      .copy-row {
+        margin-top: 8px;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      .copy-row button {
+        padding: 7px 11px;
+        font-size: 11px;
+      }
+
+      .copy-hint {
+        margin: 8px auto 0;
+        display: none;
+        min-height: 14px;
+        text-align: center;
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: rgba(var(--accent-rgb, 165, 216, 208), 0.74);
+        opacity: 0;
+        transform: translateY(6px);
+        transition:
+          opacity 280ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .copy-hint.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .scan-another-btn {
+        --accent-rgb: 121, 245, 221;
+        --btn-rgb: var(--accent-rgb);
+        margin: 10px auto 0;
+        display: none;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: rgba(var(--accent-rgb), 0.62);
+        font-family: inherit;
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        cursor: pointer;
+        opacity: 0;
+        transform: translateY(7px);
+        transition:
+          opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
+          transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .scan-another-btn::after {
+        content: none;
+      }
+
+      .scan-another-btn:hover {
+        transform: translateY(0);
+        color: rgba(var(--accent-rgb), 0.86);
+        border-color: transparent;
+        box-shadow: none;
+        text-shadow: 0 0 10px rgba(var(--accent-rgb), 0.3);
+      }
+
+      .scan-another-btn:focus-visible {
+        transform: translateY(0);
+        color: rgba(var(--accent-rgb), 0.9);
+        border-color: transparent;
+        box-shadow: none;
+        text-shadow: 0 0 12px rgba(var(--accent-rgb), 0.34);
+      }
+
+      .scan-another-btn.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+
+      .action-primary {
+        --btn-rgb: var(--accent-rgb, 121, 245, 221);
+        border: 1px solid rgba(var(--accent-rgb, 121, 245, 221), 0.66);
+        box-shadow: none;
+        background: rgba(var(--accent-rgb, 121, 245, 221), 0.14);
+        color: rgba(var(--accent-rgb, 121, 245, 221), 0.96);
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+      }
+
+      .app.result-only .result-actions .primary,
+      .app.result-only .result-actions .ghost {
+        border-color: rgba(var(--accent-rgb, 150, 210, 201), 0.34);
+        box-shadow: none;
+      }
+
+      .result-actions .primary.action-primary {
+        border-color: rgba(var(--accent-rgb, 121, 245, 221), 0.78);
+      }
+
+      .result-actions .ghost {
+        --btn-rgb: var(--accent-rgb, 160, 215, 206);
+        background-image: none;
+        color: rgba(var(--accent-rgb, 189, 238, 230), 0.74);
+        border-color: rgba(var(--accent-rgb, 160, 215, 206), 0.3);
+        background: rgba(0, 0, 0, 0.2);
+      }
+
+      @media (max-width: 560px) {
+        .result-actions {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .analysis-stage {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        transform: translateY(8px) scale(0.998);
+        filter: blur(4px);
+        pointer-events: none;
+        transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1), transform 300ms cubic-bezier(0.22, 1, 0.36, 1), filter 300ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .analysis-frame {
+        width: 100%;
+        min-height: 100%;
+        border: 1px solid var(--line);
+        border-radius: 22px;
+        padding: 16px;
+        background: linear-gradient(180deg, rgba(4, 6, 6, 0.94), rgba(2, 3, 3, 0.98));
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(120, 248, 222, 0.03) inset;
+        text-align: center;
+        display: grid;
+        align-content: center;
+      }
+
+      .analysis-label {
+        margin: 0;
+        font-size: 11px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+      }
+
+      .analysis-phrase-wrap {
+        margin-top: 14px;
+        min-height: clamp(82px, 15vw, 122px);
+        display: grid;
+        place-items: center;
+      }
+
+      .analysis-phrase {
+        margin: 0;
+        font-size: clamp(28px, 5.6vw, 62px);
+        line-height: 1.02;
+        letter-spacing: -0.02em;
+        font-weight: 900;
+        background-image: var(--text-gradient);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        text-shadow: 0 0 10px rgba(101, 242, 218, 0.08);
+      }
+
+      .analysis-phrase.phase-out {
+        animation: phrase-out 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .analysis-phrase.phase-in {
+        animation: phrase-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      }
+
+      .analysis-sub {
+        margin: 6px 0 0;
+        min-height: 20px;
+        font-size: 11px;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: #98cbc3;
+      }
+
+      .analysis-progress {
+        margin: 14px auto 0;
+        width: min(560px, 100%);
+        height: 2px;
+        border-radius: 999px;
+        background: rgba(121, 245, 221, 0.12);
+        overflow: hidden;
+      }
+
+      .analysis-fill {
+        width: 0%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, rgba(101, 242, 218, 0.45), rgba(159, 252, 240, 0.92));
+        box-shadow: 0 0 8px rgba(101, 242, 218, 0.2);
+        transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .app.analysis-mode .hero {
+        opacity: 0;
+        transform: translateY(-8px);
+        filter: blur(4px);
+        pointer-events: none;
+      }
+
+      .app.analysis-mode #panelShell {
+        opacity: 0;
+        transform: translateY(6px) scale(0.998);
+        filter: blur(4px);
+        pointer-events: none;
+      }
+
+      .app.analysis-mode .analysis-stage {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+        pointer-events: auto;
+      }
+
+      .reveal,
+      .title-line {
+        opacity: 0;
+        transform: translateY(11px) scale(0.997);
+        filter: blur(6px);
+        animation: reveal 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation-delay: var(--d, 0s);
+      }
+
+      .title-line {
+        display: block;
+        transform: translateY(14px) scale(0.998);
+        filter: blur(8px);
+        animation-duration: 540ms;
+      }
+
+      .bg-grid.reveal-bg,
+      .bg-scan.reveal-bg {
+        animation: fade-bg 510ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        animation-delay: var(--d, 0s);
+      }
+
+      .panel.reveal {
+        animation-name: reveal, panel-pulse;
+        animation-duration: 500ms, 2720ms;
+        animation-delay: var(--d, 0s), 1.25s;
+        animation-iteration-count: 1, infinite;
+        animation-direction: normal, alternate;
+      }
+
+      .result-export-frame.is-visible {
+        animation: result-in 335ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      @keyframes reveal {
+        from {
+          opacity: 0;
+          transform: translateY(11px) scale(0.997);
+          filter: blur(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          filter: blur(0);
+        }
+      }
+
+      @keyframes fade-bg {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+
+      @keyframes panel-pulse {
+        from { box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(120, 248, 222, 0.03) inset; }
+        to { box-shadow: 0 20px 46px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(120, 248, 222, 0.08) inset; }
+      }
+
+      @keyframes result-in {
+        from {
+          opacity: 0;
+          transform: translateY(12px) scale(0.996);
+          filter: blur(5px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          filter: blur(0);
+        }
+      }
+
+      @keyframes phrase-out {
+        from {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          filter: blur(0);
+        }
+        to {
+          opacity: 0;
+          transform: translateY(6px) scale(0.996);
+          filter: blur(6px);
+        }
+      }
+
+      @keyframes phrase-in {
+        from {
+          opacity: 0;
+          transform: translateY(-6px) scale(1.003);
+          filter: blur(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+          filter: blur(0);
+        }
+      }
+
+    </style>
+  </head>
+  <body>
+    <div class="bg-grid reveal-bg" style="--d:0.02s"></div>
+    <div class="bg-scan reveal-bg" style="--d:0.08s"></div>
+    <main id="mainApp" class="app">
+      <header class="hero">
+        <h1 class="reveal" style="--d:0.45s">Mute Predictor</h1>
+        <p class="subtitle reveal" style="--d:0.68s">Paste a bio, tweet, or cursed reply. Get judged instantly.</p>
+      </header>
+
+      <section class="state-stack">
+        <section id="panelShell" class="panel reveal" style="--d:0.82s">
+          <div id="composerStage" class="composer-stage">
+            <textarea id="input" class="reveal" style="--d:0.9s" placeholder="paste a bio, tweet, or reply"></textarea>
+
+            <div class="actions">
+              <button id="exampleBtn" class="ghost reveal" style="--d:1s" type="button">Try example</button>
+              <button id="analyzeBtn" class="primary reveal" style="--d:1.12s" type="button">Analyze</button>
+            </div>
+
+            <div id="error" class="message error" style="display:none"></div>
+          </div>
+
+          <div id="resultExportFrame" class="result-export-frame">
+            <section id="result" class="result">
+              <div class="result-shell">
+                <p class="card-kicker">Aura Score</p>
+                <p id="aura" class="main-score">0</p>
+                <h2 id="archetype" class="arch">-</h2>
+                <p id="roast" class="roast">-</p>
+                <div id="miniMetrics" class="mini-metrics">
+                  <span class="metric-item"><span class="metric-label">Cringe</span><span class="metric-value">0%</span></span>
+                  <span class="metric-item"><span class="metric-label">Muted</span><span class="metric-value">0%</span></span>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div id="resultActions" class="result-actions">
+            <button id="shareXBtn" class="primary action-primary" type="button">Share on X</button>
+            <button id="downloadBtn" class="ghost" type="button">Download</button>
+            <button id="copyBtn" class="ghost" type="button">Copy Image</button>
+          </div>
+          <p id="copyHint" class="copy-hint"></p>
+          <button id="scanAnotherBtn" class="scan-another-btn" type="button">Scan another text →</button>
+        </section>
+
+        <section id="analysisStage" class="analysis-stage" aria-hidden="true">
+          <div class="analysis-frame">
+            <div class="analysis-phrase-wrap">
+              <p id="analysisPhrase" class="analysis-phrase">Aura Deficit Detected</p>
+            </div>
+            <p id="analysisSub" class="analysis-sub">measuring aura-to-cringe imbalance...</p>
+            <div class="analysis-progress">
+              <div id="analysisFill" class="analysis-fill"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+      <a
+        class="creator-credit reveal"
+        style="--d:1.2s"
+        href="https://x.com/PenguinWeb3"
+        target="_blank"
+        rel="noopener noreferrer"
+      >Created by: <span class="creator-handle">@PenguinWeb3</span></a>
+    </main>
+    <button id="dontClickTrigger" class="dont-click-trigger" type="button">Don't click here</button>
+    <div id="dontClickOverlay" class="dont-click-overlay" aria-hidden="true">
+      <div class="dont-click-modal">
+        <button id="dontClickModalBtn" class="dont-click-modal-btn" type="button">Don't click here</button>
+      </div>
+    </div>
+    <div id="easterEgg" class="easter-egg" aria-hidden="true"></div>
+
+    <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.min.js"></script>
+    <script>
+      const exampleInput = "Crypto Narratives, DeFi, Shitposting, Penguin's always here to help 🐧";
+
+      const ANALYSIS_VERSION = "det-v7.1.0";
+      const ANALYSIS_CACHE_KEY = "reply-guy-analysis-cache-v7.1";
+      const LEGACY_CACHE_KEYS = [
+        "reply-guy-analysis-cache-v3",
+        "reply-guy-analysis-cache-v4",
+        "reply-guy-analysis-cache-v5",
+        "reply-guy-analysis-cache-v6",
+        "reply-guy-analysis-cache-v7"
+      ];
+      const MAX_CACHE_ENTRIES = 300;
+      const DEBUG_ANALYSIS = true;
+
+      const LEXICON = {
+        engagementBait: ["hot take", "unpopular opinion", "retweet", "quote tweet", "reply below", "drop your", "thoughts?", "agree or disagree", "follow for", "like if", "comment below", "rate this", "prove me wrong", "bookmark this", "save this thread", "thread below"],
+        fakeDepth: ["dopamine", "discipline", "mindset", "legacy", "deep work", "stoic", "grind", "hustle", "energy", "frequency", "inner circle", "silent moves", "just saying", "high value", "abundance", "elevate"],
+        selfImportance: ["founder", "ceo", "visionary", "builder", "public figure", "thought leader", "industry leader", "my framework", "my method", "mastermind", "i teach", "i help", "i scaled", "7 figures", "operator", "coach", "mentor"],
+        cryptoLarp: ["defi", "airdrop", "token", "narrative", "alpha", "gm", "ngmi", "wagmi", "onchain", "cto", "web3", "sol", "eth", "btc", "mcap", "farm", "ape", "shitcoin", "liquidity", "altseason", "dex", "tge"],
+        founderConsultant: ["growth", "agency", "client", "book a call", "dm me", "consulting", "newsletter", "creator economy", "brand strategy", "content strategy", "funnel", "outreach"],
+        threadBait: ["a thread", "thread:", "1/", "2/", "let me explain", "long post", "read this", "here is why", "few people understand"],
+        motivational: ["no excuses", "stay hard", "rise and grind", "discipline wins", "winners", "losers", "keep pushing", "locked in", "built different", "never settle"],
+        contrarian: ["everyone is wrong", "nobody talks about", "truth is", "you are not ready", "most people", "hard truth", "controversial take", "facts don't care", "wake up"],
+        arrogance: ["obviously", "clearly", "it's simple", "easy", "just do", "if you can't", "cope", "mid", "ratio", "skill issue"],
+        vagueness: ["something big", "soon", "few understand", "trust me", "massive", "insane", "levels", "different", "this changes everything"],
+        clarityPositive: ["for example", "because", "in short", "tl;dr", "imo", "source", "credit", "i was wrong", "good point", "fair", "thanks", "learned", "step by step", "evidence"],
+        auraPositive: ["nuance", "context", "receipt", "balanced take", "measured", "solid point", "appreciate", "valid"],
+        cringeMarkers: ["main character", "sigma", "grindset", "wolf", "king", "queen", "manifest", "haters", "legendary", "dominate"],
+        clichePenalty: ["build in public", "personal brand", "level up", "win the day", "value bomb", "just my 2 cents", "game changer", "work smarter not harder"],
+        replyGuy: ["bro", "sir", "buddy", "actually", "respectfully", "listen", "you missed", "read again", "as i said", "imagine", "lmao", "lol"],
+        aggression: ["idiot", "clown", "delusional", "stupid", "trash", "cope harder", "shut up", "loser", "pathetic", "embarrassing", "fraud", "moron"]
+      };
+
+      const ROAST_BAND_PREFIX = {
+        rare: ["Suspiciously competent post.", "This is annoyingly solid.", "You almost escaped the Reply Guy matrix."],
+        calm: ["Mild turbulence, no crash.", "Borderline safe timeline behavior.", "Low-intensity cringe detected."],
+        medium: ["Questionable posting posture.", "You are skating on thin signal.", "This is one algorithm tweak from chaos."],
+        high: ["High-cringe trajectory confirmed.", "Your timeline risk is elevated.", "The vibe is loud and the signal is faint."],
+        cursed: ["Certified timeline hazard.", "Muted-on-sight protocol engaged.", "This post arrived with villain energy."]
+      };
+
+      const ROAST_ARCHETYPE_FRAGMENTS = {
+        "Fake Deep Mercenary": ["You sold depth without delivering specifics.", "Every line hints at wisdom but dodges details.", "This reads like philosophy cosplay for engagement."],
+        "Reply Section Freelancer": ["Your whole format is bait for reactions.", "You wrote this with quote-tweets in mind.", "The post feels engineered for replies, not clarity."],
+        "Cycle Narrator": ["You have market jargon, not enough original signal.", "The crypto vocabulary is rich, the thesis is poor.", "This sounds like an altseason weather report with no forecast."],
+        "Conviction Merchant": ["You project certainty while the argument stays foggy.", "Confidence is maxed, explanation is optional.", "You delivered conviction first and meaning later."],
+        "Founder Mode Consultant": ["This is giving funnel energy over human energy.", "You turned a sentence into a sales asset.", "The post sounds like a discovery call in disguise."],
+        "Contrarian Megaphone": ["You chose conflict before substance.", "The take is optimized to provoke, not persuade.", "Contrarian posture is carrying the entire message."],
+        "Motivational Loopcaster": ["This is inspiration recycling at scale.", "You posted a mantra instead of a point.", "The vibe is gym-poster wisdom, not insight."],
+        "Thread Goblin": ["Comment-section instincts are overpowering the take.", "Reply-guy tone is doing heavy lifting.", "You sound ready to debate anyone, explain nothing."],
+        "Meme Floor Analyst": ["Meme fluency is high, clarity is negotiable.", "Timeline flavor is strong, substance is light.", "You nailed the vibe and skipped the thesis."],
+        "Annoyingly Solid Poster": ["Your take is coherent, which ruins my roast agenda.", "This is readable and measured, annoyingly.", "You posted like a person, not a funnel."],
+        "Calm Timeline Citizen": ["Low ego, decent signal, rare combo.", "You kept the tone normal and survived.", "This is balanced enough to avoid timeline court."]
+      };
+
+      const ROAST_BAND_SUFFIX = {
+        rare: ["Respectfully, this one actually works.", "Keep this tone and you stay unmuted.", "The timeline can live with this."],
+        calm: ["Not elite, but not a full disaster.", "You are in the safe-ish zone.", "No emergency mute required."],
+        medium: ["People will read it, then sigh.", "This lands in the 'hmm...' bucket.", "Expect mixed reactions and polite mutes."],
+        high: ["Mute probability is climbing fast.", "Replies may come, respect may not.", "This is screenshot bait for the wrong reasons."],
+        cursed: ["You triggered advanced cringe conditions.", "This is one post away from timeline exile.", "The mute button is warming up."]
+      };
+
+      const ACCENT_THEME_BANDS = {
+        calm: { id: "calm", rgb: "94, 224, 188" },       // teal / green-cyan
+        medium: { id: "medium", rgb: "232, 153, 84" },   // amber / warm orange
+        high: { id: "high", rgb: "225, 84, 104" },       // red / crimson
+        cursed: { id: "cursed", rgb: "179, 92, 237" },   // purple / magenta / violet
+        rare: { id: "rare", rgb: "88, 211, 255" }        // icy cyan / electric blue
+      };
+
+      const analysisCache = new Map();
+
+      const inputEl = document.getElementById("input");
+      const analyzeBtn = document.getElementById("analyzeBtn");
+      const exampleBtn = document.getElementById("exampleBtn");
+      const resultExportFrameEl = document.getElementById("resultExportFrame");
+      const resultEl = document.getElementById("result");
+      const resultActionsEl = document.getElementById("resultActions");
+      const errorEl = document.getElementById("error");
+      const copyHintEl = document.getElementById("copyHint");
+
+      const auraEl = document.getElementById("aura");
+      const miniMetricsEl = document.getElementById("miniMetrics");
+      const archetypeEl = document.getElementById("archetype");
+      const roastEl = document.getElementById("roast");
+
+      const shareXBtn = document.getElementById("shareXBtn");
+      const downloadBtn = document.getElementById("downloadBtn");
+      const copyBtn = document.getElementById("copyBtn");
+      const scanAnotherBtn = document.getElementById("scanAnotherBtn");
+      const mainAppEl = document.getElementById("mainApp");
+      const analysisStageEl = document.getElementById("analysisStage");
+      const analysisPhraseEl = document.getElementById("analysisPhrase");
+      const analysisSubEl = document.getElementById("analysisSub");
+      const analysisFillEl = document.getElementById("analysisFill");
+      const easterEggEl = document.getElementById("easterEgg");
+      const dontClickTriggerEl = document.getElementById("dontClickTrigger");
+      const dontClickOverlayEl = document.getElementById("dontClickOverlay");
+      const dontClickModalBtnEl = document.getElementById("dontClickModalBtn");
+
+      let latest = null;
+      let isAnalyzing = false;
+      let phraseTimer = null;
+      let statusTimer = null;
+      let progressTimer = null;
+      let progressValue = 0;
+      let analysisAudioCtx = null;
+      let analysisAudioTimer = null;
+      let analysisAudioStep = 0;
+      let easterEggCooldownUntil = 0;
+      let easterEggHideTimer = null;
+      let backgroundClicksUntilEgg = Math.random() < 0.5 ? 1 : 2;
+      let dontClickStage = 0;
+
+      const easterEggMessages = [
+        "analysis unstable",
+        "too much aura detected",
+        "reply guy activity rising",
+        "timeline damage imminent",
+        "this was a mistake",
+        "stop clicking",
+        "system judging you back",
+        "you again?",
+        "not everything needs analysis",
+        "we see you"
+      ];
+
+      const analysisBeatPattern = [
+        { freq: 392, type: "triangle", gain: 0.026, dur: 0.09 },
+        { freq: 523, type: "square", gain: 0.02, dur: 0.07 },
+        { freq: 349, type: "triangle", gain: 0.028, dur: 0.1 },
+        { freq: 587, type: "square", gain: 0.018, dur: 0.06 },
+        { freq: 466, type: "triangle", gain: 0.024, dur: 0.08 },
+        { freq: 622, type: "square", gain: 0.017, dur: 0.06, extra: { freq: 784, delay: 0.045, gain: 0.012, dur: 0.05 } },
+        { freq: 415, type: "triangle", gain: 0.026, dur: 0.09 },
+        { freq: 554, type: "square", gain: 0.019, dur: 0.065 }
+      ];
+
+      const analysisPhrases = [
+        "Muted On First Sight",
+        "Aura Deficit Detected",
+        "Reply Guy Prime",
+        "Engagement Farmer",
+        "Quote-Tweet Bait",
+        "Midcurve Oracle",
+        "Fake Deep Energy",
+        "Timeline Contaminant",
+        "Thread Goblin",
+        "High Cringe Signature",
+        "Respect Levels Critical",
+        "Clout-Seeking Pattern"
+      ];
+
+      const analysisStatuses = [
+        "measuring aura-to-cringe imbalance...",
+        "scanning for engagement bait...",
+        "mapping tone irregularities...",
+        "detecting fake depth signatures...",
+        "calculating mute likelihood...",
+        "resolving archetype instability...",
+        "checking timeline survivability...",
+        "parsing reply-guy markers..."
+      ];
+
+      function clamp(num, min, max) {
+        return Math.max(min, Math.min(max, num));
+      }
+
+      function loadAnalysisCache() {
+        try {
+          for (const key of LEGACY_CACHE_KEYS) {
+            localStorage.removeItem(key);
+          }
+          const raw = localStorage.getItem(ANALYSIS_CACHE_KEY);
+          if (!raw) {
+            return;
+          }
+          const parsed = JSON.parse(raw);
+          for (const [hash, entry] of Object.entries(parsed)) {
+            if (entry && entry.analysisVersion === ANALYSIS_VERSION) {
+              analysisCache.set(hash, entry);
+            }
+          }
+        } catch {}
+      }
+
+      function persistAnalysisCache() {
+        try {
+          const entries = Array.from(analysisCache.entries()).slice(-MAX_CACHE_ENTRIES);
+          const compact = Object.fromEntries(entries);
+          localStorage.setItem(ANALYSIS_CACHE_KEY, JSON.stringify(compact));
+        } catch {}
+      }
+
+      function normalizeInput(input) {
+        return input
+          .replace(/\r\n?/g, "\n")
+          .replace(/[“”]/g, "\"")
+          .replace(/[‘’]/g, "'")
+          .replace(/[‐‑‒–—―]/g, "-")
+          .replace(/[ \t]+/g, " ")
+          .replace(/[ \t]*\n[ \t]*/g, "\n")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim()
+          .toLowerCase();
+      }
+
+      function stableHash(text) {
+        let hash = 2166136261;
+        for (let i = 0; i < text.length; i += 1) {
+          hash ^= text.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+        return `h${(hash >>> 0).toString(16).padStart(8, "0")}`;
+      }
+
+      function hashUnit(hash, salt = 0) {
+        const start = 1 + (salt % 4);
+        const chunk = hash.slice(start, start + 4);
+        const value = parseInt(chunk || "0", 16);
+        return safeDivide(value, 65535);
+      }
+
+      function hashSigned(hash, salt = 0, amplitude = 1) {
+        return (hashUnit(hash, salt) - 0.5) * 2 * amplitude;
+      }
+
+      function toOneLine(text) {
+        return text.replace(/\s+/g, " ").trim();
+      }
+
+      function tokenCount(text) {
+        return text.split(/\s+/).filter(Boolean).length;
+      }
+
+      function sentenceCount(text) {
+        return text
+          .split(/[.!?\n]+/g)
+          .map((part) => part.trim())
+          .filter(Boolean).length;
+      }
+
+      function safeDivide(a, b) {
+        if (!b) return 0;
+        return a / b;
+      }
+
+      function countPhraseHits(text, phrases) {
+        let hits = 0;
+        for (const phrase of phrases) {
+          let start = 0;
+          while (start < text.length) {
+            const idx = text.indexOf(phrase, start);
+            if (idx === -1) break;
+            const end = idx + phrase.length;
+            const beforeOk = idx === 0 || /\W/.test(text[idx - 1]);
+            const afterOk = end >= text.length || /\W/.test(text[end]);
+            if (beforeOk && afterOk) {
+              hits += 1;
+            }
+            start = end;
+          }
+        }
+        return hits;
+      }
+
+      function countRepeatedWordRatio(words) {
+        const counts = new Map();
+        for (const word of words) {
+          counts.set(word, (counts.get(word) || 0) + 1);
+        }
+        let repeated = 0;
+        for (const count of counts.values()) {
+          if (count > 1) {
+            repeated += count - 1;
+          }
+        }
+        return safeDivide(repeated, words.length || 1);
+      }
+
+      function computeFeatures(rawInput, normalizedInput) {
+        const compact = toOneLine(normalizedInput);
+        const words = compact.split(" ").filter(Boolean);
+        const wordTotal = Math.max(1, tokenCount(compact));
+        const sentenceTotal = Math.max(1, sentenceCount(normalizedInput));
+        const avgSentenceWords = wordTotal / sentenceTotal;
+        const avgWordLength = safeDivide(
+          words.reduce((sum, word) => sum + word.length, 0),
+          wordTotal
+        );
+        const charTotal = compact.length;
+        const uniqueWords = new Set(words);
+        const uniqueRatio = uniqueWords.size / wordTotal;
+        const repetitionRatio = countRepeatedWordRatio(words);
+
+        const exclam = (normalizedInput.match(/!/g) || []).length;
+        const question = (normalizedInput.match(/\?/g) || []).length;
+        const ellipsis = (normalizedInput.match(/\.{3,}/g) || []).length;
+        const repeatedPunct = (normalizedInput.match(/[!?.,]{3,}/g) || []).length;
+        const allCapsWords = (rawInput.match(/\b[A-Z]{3,}\b/g) || []).length;
+        const emojiCount = (rawInput.match(/[\u{1F300}-\u{1FAFF}]/gu) || []).length;
+        const atMentions = (normalizedInput.match(/@[a-z0-9_]+/g) || []).length;
+        const hashtags = (normalizedInput.match(/#[a-z0-9_]+/g) || []).length;
+        const tickerLike = (rawInput.match(/\$[A-Za-z]{2,6}/g) || []).length;
+        const linkCount = (normalizedInput.match(/https?:\/\/|www\./g) || []).length;
+        const secondPersonCount = (normalizedInput.match(/\b(you|your|you're)\b/g) || []).length;
+        const firstPerson = (normalizedInput.match(/\b(i|me|my|mine|myself)\b/g) || []).length;
+        const pronounDensity = safeDivide(firstPerson, wordTotal);
+
+        const engagementBaitHits = countPhraseHits(normalizedInput, LEXICON.engagementBait);
+        const fakeDepthHits = countPhraseHits(normalizedInput, LEXICON.fakeDepth);
+        const selfImportanceHits = countPhraseHits(normalizedInput, LEXICON.selfImportance);
+        const cryptoLarpHits = countPhraseHits(normalizedInput, LEXICON.cryptoLarp);
+        const founderConsultantHits = countPhraseHits(normalizedInput, LEXICON.founderConsultant);
+        const threadBaitHits = countPhraseHits(normalizedInput, LEXICON.threadBait);
+        const motivationalHits = countPhraseHits(normalizedInput, LEXICON.motivational);
+        const contrarianHits = countPhraseHits(normalizedInput, LEXICON.contrarian);
+        const arroganceHits = countPhraseHits(normalizedInput, LEXICON.arrogance);
+        const vaguenessHits = countPhraseHits(normalizedInput, LEXICON.vagueness);
+        const auraMarkerHits = countPhraseHits(normalizedInput, LEXICON.auraPositive);
+        const cringeMarkerHits = countPhraseHits(normalizedInput, LEXICON.cringeMarkers);
+        const replyGuyHits = countPhraseHits(normalizedInput, LEXICON.replyGuy);
+        const aggressionHits = countPhraseHits(normalizedInput, LEXICON.aggression);
+        const clarityPositiveHits = countPhraseHits(normalizedInput, LEXICON.clarityPositive);
+        const clicheHits = countPhraseHits(normalizedInput, LEXICON.clichePenalty);
+        const buzzwordHits = selfImportanceHits + founderConsultantHits + motivationalHits + clicheHits;
+
+        const shortInputPenalty = wordTotal < 7 ? 18 : wordTotal < 14 ? 9 : 0;
+        const wallOfTextPenalty = wordTotal > 110 ? 26 : wordTotal > 70 ? 14 : 0;
+        const densityBase = safeDivide(buzzwordHits, wordTotal);
+        const lengthOriginalityPenalty = wordTotal < 9 ? 22 : wordTotal < 14 ? 12 : 0;
+        const lengthOriginalityBonus = wordTotal >= 18 && wordTotal <= 48 ? 10 : 0;
+        const punctuationCount = exclam + question + repeatedPunct * 2 + ellipsis * 2;
+        const punctuationPerWord = safeDivide(punctuationCount, wordTotal);
+        const emojiPerWord = safeDivide(emojiCount, wordTotal);
+        const capsRatio = safeDivide(allCapsWords, wordTotal);
+
+        const punctuationIntensity = clamp(
+          Math.round((exclam + question) * 5 + repeatedPunct * 18 + ellipsis * 12 + punctuationPerWord * 170),
+          0,
+          100
+        );
+        const emojiIntensity = clamp(Math.round(emojiCount * 18 + emojiPerWord * 320), 0, 100);
+        const allCapsIntensity = clamp(Math.round(capsRatio * 1300 + allCapsWords * 5), 0, 100);
+
+        const engagementBait = clamp(
+          Math.round(
+            engagementBaitHits * 20 +
+            threadBaitHits * 13 +
+            question * 5 +
+            atMentions * 6 +
+            hashtags * 3 +
+            linkCount * 9 +
+            secondPersonCount * 2
+          ),
+          0,
+          100
+        );
+        const fakeDepth = clamp(
+          Math.round(
+            fakeDepthHits * 18 +
+            vaguenessHits * 11 +
+            motivationalHits * 6 +
+            clicheHits * 8 -
+            clarityPositiveHits * 5
+          ),
+          0,
+          100
+        );
+        const selfImportance = clamp(
+          Math.round(
+            selfImportanceHits * 16 +
+            founderConsultantHits * 10 +
+            arroganceHits * 10 +
+            pronounDensity * 70
+          ),
+          0,
+          100
+        );
+        const cryptoLarp = clamp(Math.round(cryptoLarpHits * 16 + tickerLike * 14 + hashtags * 4 + atMentions * 2), 0, 100);
+        const founderConsultant = clamp(Math.round(founderConsultantHits * 17 + selfImportanceHits * 5 + linkCount * 8), 0, 100);
+        const threadBait = clamp(Math.round(threadBaitHits * 18 + engagementBaitHits * 9 + question * 2), 0, 100);
+        const motivationalPlatitude = clamp(Math.round(motivationalHits * 17 + clicheHits * 9 + fakeDepthHits * 4), 0, 100);
+        const contrarianPosture = clamp(Math.round(contrarianHits * 16 + question * 2 + allCapsWords * 4), 0, 100);
+        const arroganceConfidence = clamp(Math.round(arroganceHits * 17 + selfImportanceHits * 7 + allCapsWords * 5 + exclam * 3), 0, 100);
+        const vagueness = clamp(
+          Math.round(
+            vaguenessHits * 18 +
+            ellipsis * 12 +
+            (avgSentenceWords > 24 ? 15 : avgSentenceWords < 6 ? 8 : 0) +
+            (linkCount === 0 && clarityPositiveHits === 0 && wordTotal < 16 ? 10 : 0)
+          ),
+          0,
+          100
+        );
+
+        const clarity = clamp(
+          Math.round(
+            60 +
+            clarityPositiveHits * 12 -
+            vaguenessHits * 11 -
+            repetitionRatio * 95 -
+            repeatedPunct * 7 -
+            (avgSentenceWords > 26 ? 18 : 0) -
+            shortInputPenalty -
+            wallOfTextPenalty +
+            (sentenceTotal >= 2 && sentenceTotal <= 5 ? 6 : 0)
+          ),
+          0,
+          100
+        );
+        const originality = clamp(
+          Math.round(
+            uniqueRatio * 95 +
+            lengthOriginalityBonus -
+            lengthOriginalityPenalty -
+            clicheHits * 14 -
+            buzzwordHits * 8 -
+            repetitionRatio * 100 -
+            motivationalHits * 5 +
+            (avgWordLength >= 4.2 ? 4 : 0)
+          ),
+          0,
+          100
+        );
+        const repetitionClicheDensity = clamp(Math.round(repetitionRatio * 140 + clicheHits * 18 + buzzwordHits * 5 + (wordTotal < 8 ? 10 : 0)), 0, 100);
+        const replyGuyTone = clamp(Math.round(replyGuyHits * 18 + atMentions * 10 + contrarianHits * 9 + question * 3 + secondPersonCount * 2), 0, 100);
+        const aggression = clamp(Math.round(aggressionHits * 22 + allCapsWords * 5 + exclam * 4 + contrarianHits * 4), 0, 100);
+        const buzzwordDensity = clamp(Math.round(densityBase * 330 + buzzwordHits * 6), 0, 100);
+        const cringeMarkers = clamp(Math.round(cringeMarkerHits * 18 + repeatedPunct * 12 + emojiCount * 5 + motivationalHits * 4), 0, 100);
+        const auraMarkers = clamp(Math.round(auraMarkerHits * 16 + clarityPositiveHits * 8 - clicheHits * 6 - aggressionHits * 3), 0, 100);
+        const corniness = clamp(
+          Math.round(
+            motivationalPlatitude * 0.56 +
+            fakeDepth * 0.24 +
+            buzzwordDensity * 0.26 +
+            cringeMarkers * 0.14 +
+            emojiIntensity * 0.14 +
+            (wordTotal < 8 ? 8 : 0)
+          ),
+          0,
+          100
+        );
+        const coolness = clamp(
+          Math.round(
+            22 +
+            clarity * 0.34 +
+            originality * 0.29 +
+            auraMarkers * 0.24 -
+            selfImportance * 0.18 -
+            corniness * 0.2 -
+            aggression * 0.16 -
+            engagementBait * 0.14
+          ),
+          0,
+          100
+        );
+
+        const features = {
+          textLength: clamp(Math.round(safeDivide(wordTotal, 100) * 100), 0, 100),
+          sentenceCount: clamp(Math.round(safeDivide(sentenceTotal, 14) * 100), 0, 100),
+          wordCount: wordTotal,
+          sentenceRawCount: sentenceTotal,
+          emojiCount,
+          punctuationCount,
+          allCapsWordCount: allCapsWords,
+          punctuationIntensity,
+          emojiIntensity,
+          allCapsIntensity,
+          buzzwordDensity,
+          engagementBait,
+          fakeDepth,
+          selfImportance,
+          cryptoLarp,
+          founderConsultant,
+          threadBait,
+          motivationalPlatitude,
+          contrarianPosture,
+          arroganceConfidence,
+          vagueness,
+          clarity,
+          originality,
+          repetitionClicheDensity,
+          replyGuyTone,
+          cringeMarkers,
+          auraMarkers,
+          aggression,
+          coolness,
+          corniness,
+          lexicalVariety: clamp(Math.round(uniqueRatio * 100), 0, 100),
+          avgSentenceWords: clamp(Math.round(avgSentenceWords * 3), 0, 100),
+          avgWordLength: clamp(Math.round(avgWordLength * 10), 0, 100),
+          charCount: clamp(Math.round(safeDivide(charTotal, 820) * 100), 0, 100)
+        };
+
+        return features;
+      }
+
+      function deriveScores(features, hash) {
+        const dominantNegative = Math.max(
+          features.engagementBait,
+          features.fakeDepth,
+          features.replyGuyTone,
+          features.cringeMarkers,
+          features.corniness
+        );
+
+        const negativeVector = (
+          features.engagementBait * 1.2 +
+          features.fakeDepth * 1.05 +
+          features.selfImportance * 0.8 +
+          features.replyGuyTone * 1.0 +
+          features.corniness * 1.1 +
+          features.cringeMarkers * 1.0 +
+          features.aggression * 0.7 +
+          features.repetitionClicheDensity * 0.8 +
+          features.buzzwordDensity * 0.75 +
+          features.vagueness * 0.8
+        ) / 9.2;
+
+        const positiveVector = (
+          features.clarity * 1.1 +
+          features.originality * 1.1 +
+          features.auraMarkers * 0.9 +
+          features.coolness * 1.0
+        ) / 4.1;
+
+        const styleChaos =
+          features.punctuationIntensity * 0.42 +
+          features.emojiIntensity * 0.26 +
+          features.allCapsIntensity * 0.32;
+
+        const shortFormBoost = features.wordCount <= 8 ? 6 : 0;
+        const longFormBoost = features.wordCount >= 65 ? 4 : 0;
+        const structuralPressure = (
+          features.punctuationIntensity * 0.24 +
+          features.emojiIntensity * 0.18 +
+          features.allCapsIntensity * 0.22 +
+          features.wordCount * 0.16 +
+          features.sentenceRawCount * 0.12 +
+          features.avgWordLength * 0.08
+        );
+
+        const cringeMod = hashSigned(hash, 1, 12);
+        const auraMod = hashSigned(hash, 2, 10);
+        const mutedMod = hashSigned(hash, 3, 11);
+
+        const cringeRaw =
+          18 +
+          negativeVector * 0.78 +
+          styleChaos * 0.28 -
+          positiveVector * 0.32 +
+          structuralPressure * 0.12 +
+          shortFormBoost +
+          longFormBoost +
+          (dominantNegative > 80 ? 12 : dominantNegative < 25 ? -6 : 0) +
+          cringeMod;
+        const cringeFloor = clamp(
+          Math.round(
+            4 +
+            features.vagueness * 0.08 +
+            features.engagementBait * 0.06 +
+            features.replyGuyTone * 0.05 +
+            features.punctuationIntensity * 0.04 +
+            (features.wordCount < 10 ? 3 : 0)
+          ),
+          0,
+          26
+        );
+        const cringeScore = clamp(
+          Math.max(cringeFloor, Math.round(((cringeRaw - 50) * 1.22) + 50)),
+          0,
+          100
+        );
+
+        const auraBasis = clamp(
+          Math.round(
+            30 +
+            positiveVector * 0.82 +
+            features.auraMarkers * 0.16 -
+            negativeVector * 0.52 -
+            styleChaos * 0.18 -
+            features.selfImportance * 0.08
+          ),
+          0,
+          100
+        );
+        const aura = clamp(
+          Math.round(
+            (auraBasis - 50) * 2.2 +
+            (positiveVector > 70 && negativeVector < 35 ? 12 : 0) +
+            (negativeVector > 75 ? -14 : 0) +
+            (features.originality < 20 ? -8 : 0) +
+            (features.clarity > 80 ? 6 : 0) +
+            auraMod
+          ),
+          -100,
+          100
+        );
+
+        const mutedProbability = clamp(
+          Math.max(
+            clamp(
+              Math.round(
+                4 +
+                cringeScore * 0.2 +
+                features.replyGuyTone * 0.12 +
+                features.engagementBait * 0.08 +
+                features.contrarianPosture * 0.05 -
+                features.clarity * 0.04
+              ),
+              0,
+              36
+            ),
+            Math.round(
+              12 +
+              cringeScore * 0.58 +
+              features.replyGuyTone * 0.18 +
+              features.aggression * 0.15 +
+              features.engagementBait * 0.12 +
+              features.contrarianPosture * 0.08 +
+              features.selfImportance * 0.08 -
+              features.clarity * 0.08 -
+              features.originality * 0.06 -
+              styleChaos * 0.03 -
+              Math.max(0, aura) * 0.08 +
+              Math.max(0, -aura) * 0.12 +
+              mutedMod
+            )
+          ),
+          0,
+          100
+        );
+
+        return { aura, cringeScore, mutedProbability };
+      }
+
+      function getAccentTheme(result) {
+        const computedBand =
+          result && typeof result.severityBand === "string"
+            ? result.severityBand
+            : getSeverityBand({
+                aura: result?.aura ?? 0,
+                cringeScore: result?.cringeScore ?? 0,
+                mutedProbability: result?.mutedProbability ?? 0
+              });
+
+        if (computedBand && ACCENT_THEME_BANDS[computedBand]) {
+          return ACCENT_THEME_BANDS[computedBand];
+        }
+
+        const severityComposite =
+          result.cringeScore * 0.56 +
+          result.mutedProbability * 0.44 +
+          Math.max(0, -result.aura) * 0.34 -
+          Math.max(0, result.aura) * 0.2;
+
+        if (
+          result.aura >= 72 &&
+          result.cringeScore <= 24 &&
+          result.mutedProbability <= 28
+        ) {
+          return ACCENT_THEME_BANDS.rare;
+        }
+
+        if (
+          result.cringeScore >= 88 ||
+          result.mutedProbability >= 90 ||
+          (result.cringeScore >= 80 && result.aura <= -45) ||
+          severityComposite >= 92
+        ) {
+          return ACCENT_THEME_BANDS.cursed;
+        }
+
+        if (
+          result.cringeScore >= 66 ||
+          result.mutedProbability >= 72 ||
+          result.aura <= -30 ||
+          severityComposite >= 72
+        ) {
+          return ACCENT_THEME_BANDS.high;
+        }
+
+        if (
+          result.cringeScore >= 40 ||
+          result.mutedProbability >= 46 ||
+          result.aura < 24 ||
+          severityComposite >= 48
+        ) {
+          return ACCENT_THEME_BANDS.medium;
+        }
+
+        return ACCENT_THEME_BANDS.calm;
+      }
+
+      function applyAccentTheme(result) {
+        const theme = getAccentTheme(result);
+        const targets = [resultExportFrameEl, resultActionsEl, copyHintEl, scanAnotherBtn];
+
+        for (const el of targets) {
+          if (!el) continue;
+          el.style.setProperty("--accent-rgb", theme.rgb);
+          el.setAttribute("data-accent-band", theme.id);
+        }
+        return theme;
+      }
+
+      function getSeverityBand(scores) {
+        if (scores.aura >= 70 && scores.cringeScore <= 28 && scores.mutedProbability <= 32) {
+          return "rare";
+        }
+        if (
+          scores.cringeScore >= 85 ||
+          scores.mutedProbability >= 88 ||
+          scores.aura <= -60
+        ) {
+          return "cursed";
+        }
+        if (
+          scores.cringeScore >= 62 ||
+          scores.mutedProbability >= 70 ||
+          scores.aura <= -25
+        ) {
+          return "high";
+        }
+        if (
+          scores.cringeScore >= 38 ||
+          scores.mutedProbability >= 44 ||
+          scores.aura < 20
+        ) {
+          return "medium";
+        }
+        return "calm";
+      }
+
+      function selectArchetype(features, scores, hash) {
+        if (features.founderConsultant >= 52) {
+          return { archetype: "Founder Mode Consultant", archetypeScore: 100, runnerUp: "Conviction Merchant" };
+        }
+        if (features.cryptoLarp >= 48 && features.originality <= 70) {
+          return { archetype: "Cycle Narrator", archetypeScore: 98, runnerUp: "Meme Floor Analyst" };
+        }
+        if (features.engagementBait >= 52 && features.replyGuyTone >= 34) {
+          return { archetype: "Reply Section Freelancer", archetypeScore: 97, runnerUp: "Thread Goblin" };
+        }
+        if (features.motivationalPlatitude >= 56 || (features.corniness >= 58 && features.fakeDepth >= 30)) {
+          return { archetype: "Motivational Loopcaster", archetypeScore: 96, runnerUp: "Conviction Merchant" };
+        }
+        if (features.vagueness >= 62 && features.contrarianPosture >= 16) {
+          return { archetype: "Conviction Merchant", archetypeScore: 95, runnerUp: "Contrarian Megaphone" };
+        }
+        if (features.clarity >= 80 && features.originality >= 62 && scores.cringeScore <= 28) {
+          return { archetype: "Annoyingly Solid Poster", archetypeScore: 94, runnerUp: "Calm Timeline Citizen" };
+        }
+        if (features.clarity >= 70 && features.coolness >= 66 && scores.mutedProbability <= 35) {
+          return { archetype: "Calm Timeline Citizen", archetypeScore: 93, runnerUp: "Annoyingly Solid Poster" };
+        }
+
+        const candidates = [
+          {
+            name: "Fake Deep Mercenary",
+            score:
+              features.fakeDepth * 1.18 +
+              features.selfImportance * 0.78 +
+              features.vagueness * 0.74 -
+              features.clarity * 0.52
+          },
+          {
+            name: "Reply Section Freelancer",
+            score:
+              features.engagementBait * 1.08 +
+              features.replyGuyTone * 0.98 +
+              features.threadBait * 0.82 +
+              scores.mutedProbability * 0.25
+          },
+          {
+            name: "Cycle Narrator",
+            score:
+              features.cryptoLarp * 1.14 +
+              features.buzzwordDensity * 0.62 +
+              (100 - features.originality) * 0.64
+          },
+          {
+            name: "Conviction Merchant",
+            score:
+              features.arroganceConfidence * 1.0 +
+              features.contrarianPosture * 0.93 +
+              features.vagueness * 0.88 +
+              features.fakeDepth * 0.45
+          },
+          {
+            name: "Founder Mode Consultant",
+            score:
+              features.founderConsultant * 1.14 +
+              features.selfImportance * 0.82 +
+              features.buzzwordDensity * 0.67 +
+              features.engagementBait * 0.22
+          },
+          {
+            name: "Contrarian Megaphone",
+            score:
+              features.contrarianPosture * 1.18 +
+              features.aggression * 0.64 +
+              features.punctuationIntensity * 0.56
+          },
+          {
+            name: "Motivational Loopcaster",
+            score:
+              features.motivationalPlatitude * 1.14 +
+              features.corniness * 0.78 +
+              features.fakeDepth * 0.52
+          },
+          {
+            name: "Thread Goblin",
+            score:
+              features.replyGuyTone * 1.08 +
+              features.engagementBait * 0.7 +
+              features.punctuationIntensity * 0.44
+          },
+          {
+            name: "Meme Floor Analyst",
+            score:
+              features.cryptoLarp * 0.8 +
+              features.emojiIntensity * 0.76 +
+              features.threadBait * 0.6 +
+              features.corniness * 0.42
+          },
+          {
+            name: "Minimalist Cryptic Poster",
+            score:
+              (features.wordCount <= 9 ? 24 : 0) +
+              features.vagueness * 0.86 +
+              features.fakeDepth * 0.52 -
+              features.clarity * 0.34
+          },
+          {
+            name: "Annoyingly Solid Poster",
+            score:
+              features.clarity * 1.05 +
+              features.originality * 0.9 +
+              features.auraMarkers * 0.76 -
+              scores.cringeScore * 0.62 -
+              features.engagementBait * 0.55 -
+              Math.max(0, 65 - features.clarity) * 1.25 -
+              features.fakeDepth * 0.35 -
+              features.vagueness * 0.3
+          },
+          {
+            name: "Calm Timeline Citizen",
+            score:
+              features.clarity * 0.94 +
+              features.coolness * 0.9 +
+              features.auraMarkers * 0.8 -
+              features.aggression * 0.82 -
+              features.corniness * 0.62 -
+              features.engagementBait * 0.25
+          }
+        ];
+
+        candidates.sort((a, b) => b.score - a.score);
+        const best = candidates[0];
+        const runnerUp = candidates[1];
+        const third = candidates[2];
+        const gap = best.score - (runnerUp?.score ?? 0);
+        const tiePool = gap < 4 ? [best, runnerUp, third].filter(Boolean) : [best];
+        const tiePick = pickStable(tiePool, hash, 23);
+
+        if (best.score < 26) {
+          if (scores.cringeScore < 35 && scores.aura > 25) {
+            return { archetype: "Annoyingly Solid Poster", archetypeScore: best.score, runnerUp: runnerUp?.name || "n/a" };
+          }
+          if (scores.cringeScore > 70) {
+            return { archetype: "Reply Section Freelancer", archetypeScore: best.score, runnerUp: runnerUp?.name || "n/a" };
+          }
+          return { archetype: "Conviction Merchant", archetypeScore: best.score, runnerUp: runnerUp?.name || "n/a" };
+        }
+
+        return {
+          archetype: tiePick.name,
+          archetypeScore: tiePick.score,
+          runnerUp: runnerUp?.name || "n/a"
+        };
+      }
+
+      function pickStable(list, hash, offset = 0) {
+        const seed = parseInt(hash.slice(1), 16) >>> 0;
+        const idx = (seed + offset) % list.length;
+        return list[idx];
+      }
+
+      function generateStableRoast(archetype, severityBand, hash) {
+        const introPool = ROAST_BAND_PREFIX[severityBand] || ROAST_BAND_PREFIX.medium;
+        const fragmentPool = ROAST_ARCHETYPE_FRAGMENTS[archetype] || ["You posted with conviction and mixed signal quality."];
+        const suffixPool = ROAST_BAND_SUFFIX[severityBand] || ROAST_BAND_SUFFIX.medium;
+
+        const intro = pickStable(introPool, hash, 7);
+        const fragment = pickStable(fragmentPool, hash, 17);
+        const suffix = pickStable(suffixPool, hash, 31);
+        const roast = `${intro} ${fragment} ${suffix}`.replace(/\s+/g, " ").trim();
+        const roastBucket = `${severityBand}:${parseInt(hash.slice(-2), 16) % 3}`;
+        return { roast, roastBucket };
+      }
+
+      function buildBreakdown(features, scores) {
+        const negatives = [
+          { key: "engagementBait", label: "Engagement bait pressure" },
+          { key: "fakeDepth", label: "Fake-depth signal" },
+          { key: "selfImportance", label: "Self-importance tone" },
+          { key: "replyGuyTone", label: "Reply-guy tone" },
+          { key: "corniness", label: "Corniness load" },
+          { key: "vagueness", label: "Vagueness level" },
+          { key: "repetitionClicheDensity", label: "Cliche / repetition density" }
+        ]
+          .map((item) => ({ ...item, value: features[item.key] || 0 }))
+          .sort((a, b) => b.value - a.value);
+
+        const positives = [
+          { key: "clarity", label: "Clarity quality" },
+          { key: "originality", label: "Originality signal" },
+          { key: "auraMarkers", label: "Aura markers" },
+          { key: "coolness", label: "Coolness stability" }
+        ]
+          .map((item) => ({ ...item, value: features[item.key] || 0 }))
+          .sort((a, b) => b.value - a.value);
+
+        const points = [];
+        const heavy = negatives.filter((item) => item.value >= 45).slice(0, 2);
+        for (const item of heavy) {
+          points.push(`${item.label} is elevated (${Math.round(item.value)}).`);
+        }
+
+        const bestPositive = positives[0];
+        if (bestPositive && bestPositive.value >= 38) {
+          points.push(`${bestPositive.label} remains usable (${Math.round(bestPositive.value)}).`);
+        }
+
+        if (points.length < 3) {
+          points.push(scores.cringeScore >= 65 ? "Cringe profile trends high for this wording." : "Cringe profile stays moderate for this wording.");
+        }
+        if (points.length < 3) {
+          points.push(scores.mutedProbability >= 60 ? "Mute risk is above baseline timeline tolerance." : "Mute risk is relatively contained for now.");
+        }
+        return points.slice(0, 3);
+      }
+
+      function logAnalysis(stage, payload) {
+        if (!DEBUG_ANALYSIS) return;
+        console.debug(`[Mute Predictor][${stage}]`, payload);
+      }
+
+      function analyzeDeterministic(rawInput) {
+        const normalizedInput = normalizeInput(rawInput);
+        const hash = stableHash(normalizedInput);
+        const cached = analysisCache.get(hash);
+        if (cached && cached.analysisVersion === ANALYSIS_VERSION) {
+          logAnalysis("cache-hit", {
+            hash,
+            normalizedInput,
+            features: cached.features,
+            scores: {
+              aura: cached.aura,
+              cringeScore: cached.cringeScore,
+              mutedProbability: cached.mutedProbability
+            },
+            archetype: cached.archetype,
+            roastBucket: cached.roastBucket
+          });
+          return cached;
+        }
+
+        const features = computeFeatures(rawInput, normalizedInput);
+        const scores = deriveScores(features, hash);
+        const severityBand = getSeverityBand(scores);
+        const { archetype, archetypeScore, runnerUp } = selectArchetype(features, scores, hash);
+        const { roast, roastBucket } = generateStableRoast(archetype, severityBand, hash);
+        const breakdown = buildBreakdown(features, scores);
+
+        const result = {
+          hash,
+          normalizedInput,
+          analysisVersion: ANALYSIS_VERSION,
+          severityBand,
+          roastBucket,
+          archetypeScore: Math.round(archetypeScore),
+          runnerUpArchetype: runnerUp,
+          features,
+          aura: scores.aura,
+          cringeScore: scores.cringeScore,
+          mutedProbability: scores.mutedProbability,
+          archetype,
+          roast,
+          breakdown
+        };
+
+        analysisCache.set(hash, result);
+        if (analysisCache.size > MAX_CACHE_ENTRIES) {
+          const oldestKey = analysisCache.keys().next().value;
+          if (oldestKey) {
+            analysisCache.delete(oldestKey);
+          }
+        }
+        persistAnalysisCache();
+        logAnalysis("computed", {
+          hash,
+          normalizedInput,
+          features,
+          scores,
+          hashMod: {
+            cringe: Math.round(hashSigned(hash, 1, 12) * 100) / 100,
+            aura: Math.round(hashSigned(hash, 2, 10) * 100) / 100,
+            muted: Math.round(hashSigned(hash, 3, 11) * 100) / 100
+          },
+          severityBand,
+          archetype,
+          runnerUpArchetype: runnerUp,
+          roastBucket
+        });
+        return result;
+      }
+
+      loadAnalysisCache();
+
+      function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      }
+
+      function getAudioContext() {
+        if (analysisAudioCtx) {
+          return analysisAudioCtx;
+        }
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) {
+          return null;
+        }
+        analysisAudioCtx = new Ctx();
+        return analysisAudioCtx;
+      }
+
+      function playAnalysisTone(ctx, tone, when = 0) {
+        if (!ctx || !tone) return;
+        const now = Math.max(ctx.currentTime, when);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+
+        osc.type = tone.type || "triangle";
+        osc.frequency.setValueAtTime(tone.freq || 440, now);
+
+        filter.type = "bandpass";
+        filter.frequency.setValueAtTime((tone.freq || 440) * 1.6, now);
+        filter.Q.setValueAtTime(1.6, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, tone.gain || 0.02), now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + (tone.dur || 0.08));
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + (tone.dur || 0.08) + 0.02);
+      }
+
+      function startAnalysisSound() {
+        if (analysisAudioTimer) return;
+        const ctx = getAudioContext();
+        if (!ctx) return;
+
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+
+        analysisAudioStep = 0;
+
+        const tick = () => {
+          const currentTone = analysisBeatPattern[analysisAudioStep % analysisBeatPattern.length];
+          const baseTime = ctx.currentTime + 0.01;
+          playAnalysisTone(ctx, currentTone, baseTime);
+          if (currentTone.extra) {
+            playAnalysisTone(
+              ctx,
+              {
+                freq: currentTone.extra.freq,
+                type: "square",
+                gain: currentTone.extra.gain,
+                dur: currentTone.extra.dur
+              },
+              baseTime + currentTone.extra.delay
+            );
+          }
+          analysisAudioStep += 1;
+        };
+
+        tick();
+        analysisAudioTimer = setInterval(tick, 175);
+      }
+
+      function stopAnalysisSound() {
+        if (analysisAudioTimer) {
+          clearInterval(analysisAudioTimer);
+          analysisAudioTimer = null;
+        }
+      }
+
+      function playDontClickSurpriseSound() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+
+        const start = ctx.currentTime + 0.02;
+        playAnalysisTone(ctx, { freq: 520, type: "triangle", gain: 0.02, dur: 0.08 }, start);
+        playAnalysisTone(ctx, { freq: 660, type: "square", gain: 0.014, dur: 0.07 }, start + 0.09);
+        playAnalysisTone(ctx, { freq: 820, type: "triangle", gain: 0.018, dur: 0.1 }, start + 0.18);
+      }
+
+      function playBackgroundClickSound() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+
+        const start = ctx.currentTime + 0.004;
+        playAnalysisTone(ctx, { freq: 305, type: "triangle", gain: 0.012, dur: 0.04 }, start);
+        playAnalysisTone(ctx, { freq: 452, type: "square", gain: 0.007, dur: 0.03 }, start + 0.016);
+      }
+
+      function playBackgroundPopupSound() {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+
+        const start = ctx.currentTime + 0.01;
+        playAnalysisTone(ctx, { freq: 248, type: "triangle", gain: 0.015, dur: 0.08 }, start);
+        playAnalysisTone(ctx, { freq: 371, type: "square", gain: 0.01, dur: 0.065 }, start + 0.055);
+        playAnalysisTone(ctx, { freq: 312, type: "triangle", gain: 0.013, dur: 0.07 }, start + 0.11);
+        playAnalysisTone(ctx, { freq: 517, type: "square", gain: 0.008, dur: 0.05 }, start + 0.16);
+      }
+
+      function setDontClickModalStage(stage) {
+        if (!dontClickModalBtnEl) return;
+        dontClickStage = stage;
+        if (stage === 0) {
+          dontClickModalBtnEl.classList.remove("is-surprise");
+          dontClickModalBtnEl.textContent = "Don't click here";
+          return;
+        }
+        dontClickModalBtnEl.classList.add("is-surprise");
+        dontClickModalBtnEl.textContent = "Suprise!\n\nDM @PenguinWeb3 on X";
+      }
+
+      function openDontClickOverlay() {
+        if (!dontClickOverlayEl) return;
+        setDontClickModalStage(0);
+        dontClickOverlayEl.style.display = "flex";
+        dontClickOverlayEl.setAttribute("aria-hidden", "false");
+        requestAnimationFrame(() => dontClickOverlayEl.classList.add("is-visible"));
+      }
+
+      function closeDontClickOverlay() {
+        if (!dontClickOverlayEl) return;
+        dontClickOverlayEl.classList.remove("is-visible");
+        dontClickOverlayEl.setAttribute("aria-hidden", "true");
+        setTimeout(() => {
+          if (dontClickOverlayEl.getAttribute("aria-hidden") === "true") {
+            dontClickOverlayEl.style.display = "none";
+          }
+        }, 220);
+      }
+
+      function isBackgroundClick(target) {
+        if (!(target instanceof Element)) return false;
+        if (
+          target.closest(
+            "button, textarea, input, a, #panelShell, .hero, .result-export-frame, .result-actions, .analysis-stage, .copy-hint, .scan-another-btn, .dont-click-overlay, .dont-click-modal, .dont-click-modal-btn, .dont-click-trigger"
+          )
+        ) {
+          return false;
+        }
+        return true;
+      }
+
+      function showEasterEggAt(clientX, clientY) {
+        if (!easterEggEl) return;
+        const message = easterEggMessages[Math.floor(Math.random() * easterEggMessages.length)];
+        easterEggEl.textContent = message;
+        easterEggEl.style.display = "block";
+        easterEggEl.classList.remove("is-visible");
+
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const defaultX = Math.round(vw * 0.5);
+        const defaultY = Math.round(vh * 0.5);
+        const x = Number.isFinite(clientX) ? clientX : defaultX;
+        const y = Number.isFinite(clientY) ? clientY : defaultY;
+
+        const popupWidth = easterEggEl.offsetWidth || 240;
+        const popupHeight = easterEggEl.offsetHeight || 42;
+        const safeX = Math.max(popupWidth / 2 + 10, Math.min(vw - popupWidth / 2 - 10, x));
+        const safeY = Math.max(popupHeight / 2 + 10, Math.min(vh - popupHeight / 2 - 10, y));
+
+        easterEggEl.style.left = `${safeX}px`;
+        easterEggEl.style.top = `${safeY}px`;
+
+        requestAnimationFrame(() => {
+          easterEggEl.classList.add("is-visible");
+        });
+
+        if (easterEggHideTimer) {
+          clearTimeout(easterEggHideTimer);
+          easterEggHideTimer = null;
+        }
+
+        easterEggHideTimer = setTimeout(() => {
+          easterEggEl.classList.remove("is-visible");
+          setTimeout(() => {
+            easterEggEl.style.display = "none";
+          }, 190);
+        }, 1750);
+      }
+
+      function maybeTriggerEasterEgg(event) {
+        const now = Date.now();
+        if (now < easterEggCooldownUntil) return;
+        if (!isBackgroundClick(event.target)) return;
+
+        backgroundClicksUntilEgg -= 1;
+        if (backgroundClicksUntilEgg > 0) return;
+
+        backgroundClicksUntilEgg = Math.random() < 0.5 ? 1 : 2;
+        easterEggCooldownUntil = now + 900;
+        playBackgroundPopupSound();
+        showEasterEggAt(event.clientX, event.clientY);
+      }
+
+      function playButtonClickSound(buttonEl) {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+
+        if (ctx.state === "suspended") {
+          ctx.resume().catch(() => {});
+        }
+
+        const isPrimary = buttonEl.classList.contains("primary") || buttonEl.classList.contains("action-primary");
+        const isGhost = buttonEl.classList.contains("ghost");
+        const baseFreq = isPrimary ? 680 : isGhost ? 540 : 500;
+        const now = ctx.currentTime + 0.003;
+
+        playAnalysisTone(
+          ctx,
+          { freq: baseFreq, type: "triangle", gain: 0.022, dur: 0.06 },
+          now
+        );
+        playAnalysisTone(
+          ctx,
+          { freq: Math.round(baseFreq * 1.28), type: "square", gain: 0.012, dur: 0.045 },
+          now + 0.018
+        );
+      }
+
+      function setProgress(value) {
+        progressValue = Math.max(0, Math.min(100, value));
+        analysisFillEl.style.width = `${progressValue}%`;
+      }
+
+      function setAnalysisPhrase(next) {
+        analysisPhraseEl.classList.remove("phase-in");
+        analysisPhraseEl.classList.add("phase-out");
+        setTimeout(() => {
+          analysisPhraseEl.textContent = next;
+          analysisPhraseEl.classList.remove("phase-out");
+          analysisPhraseEl.classList.add("phase-in");
+        }, 170);
+      }
+
+      function startAnalysisCycle() {
+        let phraseIndex = Math.floor(Math.random() * analysisPhrases.length);
+        let statusIndex = Math.floor(Math.random() * analysisStatuses.length);
+
+        analysisPhraseEl.textContent = analysisPhrases[phraseIndex];
+        analysisSubEl.textContent = analysisStatuses[statusIndex];
+
+        phraseTimer = setInterval(() => {
+          phraseIndex = (phraseIndex + 1) % analysisPhrases.length;
+          setAnalysisPhrase(analysisPhrases[phraseIndex]);
+        }, 820);
+
+        statusTimer = setInterval(() => {
+          statusIndex = (statusIndex + 1) % analysisStatuses.length;
+          analysisSubEl.textContent = analysisStatuses[statusIndex];
+        }, 680);
+      }
+
+      function stopAnalysisCycle() {
+        if (phraseTimer) {
+          clearInterval(phraseTimer);
+          phraseTimer = null;
+        }
+
+        if (statusTimer) {
+          clearInterval(statusTimer);
+          statusTimer = null;
+        }
+      }
+
+      function startAnalysisProgress() {
+        setProgress(0);
+        requestAnimationFrame(() => setProgress(22));
+
+        progressTimer = setInterval(() => {
+          if (progressValue >= 90) {
+            return;
+          }
+
+          const step = progressValue < 46 ? 3.2 : progressValue < 76 ? 1.6 : 0.55;
+          setProgress(Math.min(90, progressValue + step));
+        }, 155);
+      }
+
+      function stopAnalysisProgress() {
+        if (progressTimer) {
+          clearInterval(progressTimer);
+          progressTimer = null;
+        }
+      }
+
+      async function enterAnalysisMode() {
+        mainAppEl.classList.add("analysis-mode");
+        analysisStageEl.setAttribute("aria-hidden", "false");
+        startAnalysisSound();
+        startAnalysisCycle();
+        startAnalysisProgress();
+        await sleep(260);
+      }
+
+      async function exitAnalysisMode() {
+        stopAnalysisSound();
+        stopAnalysisCycle();
+        stopAnalysisProgress();
+        setProgress(100);
+        await sleep(280);
+        mainAppEl.classList.remove("analysis-mode");
+        analysisStageEl.setAttribute("aria-hidden", "true");
+        await sleep(140);
+        setProgress(0);
+      }
+
+      async function resetAnalysisModeOnError() {
+        stopAnalysisSound();
+        stopAnalysisCycle();
+        stopAnalysisProgress();
+        mainAppEl.classList.remove("analysis-mode");
+        analysisStageEl.setAttribute("aria-hidden", "true");
+        setProgress(0);
+      }
+
+      function oneLine(text) {
+        return text.replace(/\s+/g, " ").trim();
+      }
+
+      function render(data) {
+        latest = data;
+        applyAccentTheme(data);
+        auraEl.textContent = data.aura > 0 ? `+${data.aura}` : String(data.aura);
+        miniMetricsEl.innerHTML = `
+          <span class="metric-item"><span class="metric-label">Cringe</span><span class="metric-value">${data.cringeScore}%</span></span>
+          <span class="metric-item"><span class="metric-label">Muted</span><span class="metric-value">${data.mutedProbability}%</span></span>
+        `;
+        archetypeEl.textContent = data.archetype;
+        roastEl.textContent = oneLine(data.roast);
+
+        document.body.classList.add("result-only");
+        mainAppEl.classList.add("result-only");
+
+        resultExportFrameEl.classList.remove("is-visible");
+        resultActionsEl.classList.remove("is-visible");
+        copyHintEl.classList.remove("is-visible");
+        scanAnotherBtn.classList.remove("is-visible");
+
+        resultExportFrameEl.style.display = "block";
+        resultEl.style.display = "block";
+        resultActionsEl.style.display = "grid";
+        copyHintEl.style.display = "block";
+        copyHintEl.textContent = "";
+        scanAnotherBtn.style.display = "block";
+
+        requestAnimationFrame(() => {
+          resultExportFrameEl.classList.add("is-visible");
+          setTimeout(() => resultActionsEl.classList.add("is-visible"), 120);
+          setTimeout(() => copyHintEl.classList.add("is-visible"), 180);
+          setTimeout(() => scanAnotherBtn.classList.add("is-visible"), 240);
+        });
+      }
+
+      function showError(msg) {
+        errorEl.textContent = msg;
+        errorEl.style.display = "block";
+      }
+
+      function clearError() {
+        errorEl.style.display = "none";
+      }
+
+      async function waitForStableCardRender(node) {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        if (document.fonts && document.fonts.ready) {
+          try {
+            await document.fonts.ready;
+          } catch {}
+        }
+        if (node && node.getAnimations) {
+          const animations = node.getAnimations({ subtree: true });
+          if (animations.length) {
+            await Promise.all(animations.map((a) => a.finished.catch(() => {})));
+          }
+        }
+      }
+
+      function getExportBounds(el) {
+        const style = window.getComputedStyle(el);
+        const borderX = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+        const borderY = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+        const width = Math.max(1, Math.ceil((el.scrollWidth || 0) + borderX));
+        const height = Math.max(1, Math.ceil((el.scrollHeight || 0) + borderY));
+        return {
+          width,
+          height
+        };
+      }
+
+      async function captureNodeToPng(node) {
+        const { width, height } = getExportBounds(node);
+        const scale = Math.max(2, Math.min(4, window.devicePixelRatio || 1));
+        return window.htmlToImage.toPng(node, {
+          cacheBust: true,
+          pixelRatio: scale,
+          width,
+          height,
+          style: {
+            margin: "0",
+            marginLeft: "0",
+            marginRight: "0",
+            width: `${width}px`,
+            minWidth: `${width}px`,
+            maxWidth: `${width}px`,
+            height: `${height}px`,
+            minHeight: `${height}px`,
+            maxHeight: `${height}px`,
+            position: "relative",
+            left: "0",
+            top: "0",
+            overflow: "visible",
+            transform: "scale(1)",
+            transformOrigin: "top left",
+            filter: "none",
+            opacity: "1"
+          },
+          backgroundColor: "#000000"
+        });
+      }
+
+      function unclipAncestorOverflow(el) {
+        const changed = [];
+        let parent = el ? el.parentElement : null;
+
+        while (parent && parent !== document.body) {
+          const computed = window.getComputedStyle(parent);
+          if (computed.overflow !== "visible" || computed.overflowX !== "visible" || computed.overflowY !== "visible") {
+            changed.push({
+              node: parent,
+              overflow: parent.style.overflow,
+              overflowX: parent.style.overflowX,
+              overflowY: parent.style.overflowY
+            });
+            parent.style.overflow = "visible";
+            parent.style.overflowX = "visible";
+            parent.style.overflowY = "visible";
+          }
+          parent = parent.parentElement;
+        }
+
+        return () => {
+          for (const item of changed) {
+            item.node.style.overflow = item.overflow;
+            item.node.style.overflowX = item.overflowX;
+            item.node.style.overflowY = item.overflowY;
+          }
+        };
+      }
+
+      function downloadImage(dataUrl, fileName = "reply-guy-result.png") {
+        const link = document.createElement("a");
+        link.href = dataUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+
+      async function showBrowserFeedback(message) {
+        if ("Notification" in window) {
+          if (Notification.permission === "granted") {
+            new Notification("Mute Predictor", { body: message, silent: true });
+            return;
+          }
+          if (Notification.permission !== "denied") {
+            try {
+              const permission = await Notification.requestPermission();
+              if (permission === "granted") {
+                new Notification("Mute Predictor", { body: message, silent: true });
+                return;
+              }
+            } catch {}
+          }
+        }
+
+        alert(message);
+      }
+
+      async function exportResultFrameImage() {
+        if (!window.htmlToImage || !resultExportFrameEl) {
+          throw new Error("image-export-unavailable");
+        }
+
+        let restoreOverflow = () => {};
+        try {
+          await waitForStableCardRender(resultExportFrameEl);
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          resultExportFrameEl.classList.add("export-capturing");
+          restoreOverflow = unclipAncestorOverflow(resultExportFrameEl);
+
+          const { width, height } = getExportBounds(resultExportFrameEl);
+          console.log("[Mute Predictor] export frame size:", width, height);
+
+          const dataUrl = await captureNodeToPng(resultExportFrameEl);
+          const blob = await (await fetch(dataUrl)).blob();
+          return { dataUrl, blob };
+        } finally {
+          restoreOverflow();
+          resultExportFrameEl.classList.remove("export-capturing");
+        }
+      }
+
+      document.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const button = target.closest("button");
+        if (!button || button.disabled) return;
+        playButtonClickSound(button);
+      });
+
+      document.addEventListener("click", (event) => {
+        if (isBackgroundClick(event.target)) {
+          playBackgroundClickSound();
+        }
+        maybeTriggerEasterEgg(event);
+      });
+
+      dontClickTriggerEl?.addEventListener("click", () => {
+        openDontClickOverlay();
+      });
+
+      dontClickModalBtnEl?.addEventListener("click", () => {
+        if (dontClickStage === 0) {
+          setDontClickModalStage(1);
+          playDontClickSurpriseSound();
+        }
+      });
+
+      dontClickOverlayEl?.addEventListener("click", (event) => {
+        if (event.target === dontClickOverlayEl) {
+          closeDontClickOverlay();
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && dontClickOverlayEl?.getAttribute("aria-hidden") === "false") {
+          closeDontClickOverlay();
+        }
+      });
+
+      analyzeBtn.addEventListener("click", async () => {
+        if (isAnalyzing) {
+          return;
+        }
+
+        const value = inputEl.value.trim();
+        clearError();
+        copyHintEl.textContent = "";
+
+        if (!value) {
+          showError("Paste a bio, tweet, or reply first.");
+          resultExportFrameEl.classList.remove("is-visible");
+          resultActionsEl.classList.remove("is-visible");
+          copyHintEl.classList.remove("is-visible");
+          scanAnotherBtn.classList.remove("is-visible");
+          resultExportFrameEl.style.display = "none";
+          resultEl.style.display = "none";
+          resultActionsEl.style.display = "none";
+          copyHintEl.style.display = "none";
+          scanAnotherBtn.style.display = "none";
+          return;
+        }
+
+        isAnalyzing = true;
+        analyzeBtn.disabled = true;
+        analyzeBtn.textContent = "Analyzing...";
+        document.body.classList.remove("result-only");
+        mainAppEl.classList.remove("result-only");
+        resultExportFrameEl.classList.remove("is-visible");
+        resultActionsEl.classList.remove("is-visible");
+        copyHintEl.classList.remove("is-visible");
+        scanAnotherBtn.classList.remove("is-visible");
+        resultActionsEl.style.display = "none";
+        copyHintEl.style.display = "none";
+        scanAnotherBtn.style.display = "none";
+        await enterAnalysisMode();
+        const startedAt = performance.now();
+        const minimumVisible = 5200;
+
+        try {
+          await sleep(360);
+          const data = analyzeDeterministic(value);
+          const elapsed = performance.now() - startedAt;
+          if (elapsed < minimumVisible) {
+            await sleep(minimumVisible - elapsed);
+          }
+          await exitAnalysisMode();
+          render(data);
+        } catch {
+          await resetAnalysisModeOnError();
+          showError("Analysis failed. Try again.");
+        } finally {
+          stopAnalysisSound();
+          analyzeBtn.disabled = false;
+          analyzeBtn.textContent = "Analyze";
+          isAnalyzing = false;
+        }
+      });
+
+      exampleBtn.addEventListener("click", () => {
+        inputEl.value = exampleInput;
+        inputEl.focus();
+        clearError();
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        if (!latest) return;
+        try {
+          const { dataUrl, blob } = await exportResultFrameImage();
+
+          if (navigator.clipboard && typeof ClipboardItem !== "undefined") {
+            await navigator.clipboard.write([
+              new ClipboardItem({ "image/png": blob })
+            ]);
+            copyHintEl.textContent = "Image copied.";
+            await showBrowserFeedback("Image copied to clipboard.");
+            return;
+          }
+
+          downloadImage(dataUrl);
+          copyHintEl.textContent = "Clipboard unsupported. Downloaded PNG.";
+          await showBrowserFeedback("Clipboard image copy is unsupported. PNG downloaded.");
+        } catch {
+          copyHintEl.textContent = "Could not copy image.";
+          await showBrowserFeedback("Could not copy image.");
+        }
+      });
+
+      downloadBtn.addEventListener("click", async () => {
+        if (!latest) return;
+        try {
+          const { dataUrl } = await exportResultFrameImage();
+          downloadImage(dataUrl);
+          copyHintEl.textContent = "PNG downloaded.";
+          await showBrowserFeedback("Image downloaded.");
+        } catch {
+          copyHintEl.textContent = "Could not download image.";
+          await showBrowserFeedback("Could not download image.");
+        }
+      });
+
+      scanAnotherBtn.addEventListener("click", () => {
+        copyHintEl.textContent = "";
+        document.body.classList.remove("result-only");
+        mainAppEl.classList.remove("result-only");
+        resultExportFrameEl.classList.remove("is-visible");
+        resultActionsEl.classList.remove("is-visible");
+        copyHintEl.classList.remove("is-visible");
+        scanAnotherBtn.classList.remove("is-visible");
+        resultActionsEl.style.display = "none";
+        resultExportFrameEl.style.display = "none";
+        resultEl.style.display = "none";
+        copyHintEl.style.display = "none";
+        scanAnotherBtn.style.display = "none";
+        inputEl.focus();
+      });
+
+      shareXBtn.addEventListener("click", () => {
+        if (!latest) return;
+        const shareText = `${latest.roast} | ${latest.archetype} | Aura ${latest.aura > 0 ? `+${latest.aura}` : latest.aura} | Cringe ${latest.cringeScore}% | Muted ${latest.mutedProbability}%`;
+        const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
+        window.open(url, "_blank", "noopener,noreferrer");
+      });
+    </script>
+  </body>
+</html>
+
